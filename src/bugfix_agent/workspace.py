@@ -47,7 +47,8 @@ class Workspace:
         if not self.source.is_dir():
             raise FileNotFoundError(f"project directory not found: {self.source}")
         self._tmp = tempfile.mkdtemp(prefix="bugfix-")
-        self.root = Path(self._tmp) / "project"
+        # Resolve symlinks (macOS: /var -> /private/var) so the containment check in resolve() compares like with like.
+        self.root = (Path(self._tmp) / "project").resolve()
         shutil.copytree(self.source, self.root, ignore=shutil.ignore_patterns(*IGNORED_DIRS))
         self._original = {p: self._read_text(self.root / p) for p in self.files()}
 

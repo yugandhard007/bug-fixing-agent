@@ -72,13 +72,19 @@ Harness checks (run in CI, no API key):
 
 ### Results
 
-| Model | Setting | Solved | Median steps | Mean tokens / task |
-|---|---|---|---|---|
-| _pending first run_ | tests only, localisation on | | | |
-| _pending_ | tests only, localisation off | | | |
-| _pending_ | tests + one-line bug report | | | |
+Run on 9 Dec 2026 with `claude-sonnet-5-5`, 25-step budget, temperature default. Per-task tables are in [`benchmark/results/`](benchmark/results/).
 
-Each run writes a per-task table and full JSON (diffs, steps, tokens, timings) to `benchmark/results/`.
+| Model | Setting | Solved | Passed visible but failed hidden | Median steps | Mean tokens / task |
+|---|---|---|---|---|---|
+| claude-sonnet-5-5 | tests only, localisation on | **20/20** | 0 | 5 | 6,823 |
+| claude-sonnet-5-5 | tests only, localisation off | **20/20** | 0 | 5 | 6,658 |
+| claude-sonnet-5-5 | tests + one-line bug report | **20/20** | 0 | 5 | 6,894 |
+
+What the numbers say:
+- **Every fix generalised.** No run passed the visible tests while failing the hidden ones, and no run touched a test file. The diffs are the minimal root-cause fixes (for example, reordering withdraw/deposit for the non-atomic transfer, re-raising on the final retry, `Decimal` sums for the ledger).
+- **Short trajectories.** A median of 5 tool calls is close to the minimum a verified fix needs (read the code, edit, run the tests, finish), so the agent is not wandering.
+- **This benchmark is saturated for a frontier model.** Localisation and the bug report made no measurable difference here (tokens within ±2%), because the model finds a single-file bug in a small project without help. These ablations need harder tasks to separate them, which is the next step below.
+- One task in the bug-report run took 607 s of wall time on an API call; the agent itself still used 5 steps.
 
 ## Quick start
 
@@ -99,7 +105,7 @@ bugfix-bench --provider anthropic --only 15 19 # selected tasks
 bugfix-bench --provider openai --no-localize   # ablation
 bugfix-bench --provider oracle                 # harness check, no key needed
 
-python -m pytest -q                            # unit tests (66)
+python -m pytest -q                            # unit tests (67)
 
 # browser demo: paste a module + tests, see the diff
 pip install -e ".[ui]" && bugfix-ui
@@ -109,7 +115,7 @@ Model ids default to `gpt-6.2-sol` and `claude-sonnet-5-5`; override with `--mod
 
 ## Limits and next steps
 
-- The benchmark bugs are single-root-cause and small. Next: tasks with two interacting bugs, and a slice of real bugs from open-source history.
+- The benchmark bugs are single-root-cause and small, and a frontier model solves all of them. Next: larger projects (dozens of files) where localisation should matter, tasks with two interacting bugs, a slice of real bugs from open-source history, and runs with smaller, cheaper models to find where they break.
 - Only Python and pytest are wired in; the loop itself is language-agnostic as long as there is a test command.
 - Run it as a CI job that opens a pull request with the diff and the model's root-cause summary when the main branch goes red.
 - Add a cost column from token counts and per-model prices.

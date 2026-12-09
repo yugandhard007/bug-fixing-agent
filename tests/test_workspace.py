@@ -64,3 +64,21 @@ def test_test_timeout(buggy_project):
         assert run.timed_out and not run.passed
     finally:
         w.cleanup()
+
+
+def test_works_when_temp_dir_is_a_symlink(buggy_project, tmp_path_factory, monkeypatch):
+    """macOS puts temp dirs under /var, a symlink to /private/var."""
+    base = tmp_path_factory.mktemp("symlinked")  # outside the project being copied
+    real = base / "real_tmp"
+    real.mkdir()
+    link = base / "link_tmp"
+    link.symlink_to(real, target_is_directory=True)
+    monkeypatch.setattr("tempfile.tempdir", str(link))
+    w = Workspace(buggy_project, TEST_CMD)
+    try:
+        assert "def add" in w.read_file("calc/ops.py")
+        w.edit_file("calc/ops.py", "return a - b", "return a + b")
+        with pytest.raises(WorkspaceError, match="outside"):
+            w.read_file("../../outside.py")
+    finally:
+        w.cleanup()

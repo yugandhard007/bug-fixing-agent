@@ -6,6 +6,15 @@ It comes with a 20-task benchmark of seeded bugs, scored against hidden tests, s
 
 `examples/invoice_app` is a ready-made broken project to try it on: invoice totals lose their cents, and the cause sits in a different module from the failing test.
 
+## Why test-driven instead of crash-driven
+
+A common first version of a "self-healing code" agent runs a function, and when it raises, asks the model to rewrite it until it stops raising. Two problems:
+
+1. **It rewards hiding errors.** The easiest way to stop a crash is to wrap it in `try/except` and return an error string. The crash disappears and the bug ships.
+2. **It cannot see silent bugs.** A function that returns `None` instead of `0`, or the wrong total, never crashes, so it is never fixed. Most bugs in the benchmark below are of this kind.
+
+This agent's goal is the project's tests instead: the expected behaviour is written down, the agent may not change it, and hidden tests check that the fix generalises.
+
 ## How it works
 
 ```mermaid
@@ -33,6 +42,7 @@ flowchart LR
 | Agent loop | `src/bugfix_agent/agent.py` | Brief → tool calls → verify on `finish`; step budget; full trajectory with token counts |
 | LLM adapters | `src/bugfix_agent/llm.py` | One message format, adapters for OpenAI Chat Completions and Anthropic Messages, plus a scripted model for tests |
 | Benchmark | `src/bugfix_agent/bench.py`, `benchmark/tasks/` | Runs the agent on every task and scores visible tests, hidden tests and test-file integrity |
+| Demo UI | `src/bugfix_agent/ui.py` | Gradio page: paste a module and its tests, get the fix as a coloured diff with the agent's steps |
 
 ### Design decisions
 
@@ -89,7 +99,10 @@ bugfix-bench --provider anthropic --only 15 19 # selected tasks
 bugfix-bench --provider openai --no-localize   # ablation
 bugfix-bench --provider oracle                 # harness check, no key needed
 
-python -m pytest -q                            # unit tests (65)
+python -m pytest -q                            # unit tests (66)
+
+# browser demo: paste a module + tests, see the diff
+pip install -e ".[ui]" && bugfix-ui
 ```
 
 Model ids default to `gpt-6.2-sol` and `claude-sonnet-5-5`; override with `--model` or `BUGFIX_OPENAI_MODEL` / `BUGFIX_ANTHROPIC_MODEL`.

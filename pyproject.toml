@@ -14,11 +14,13 @@ dependencies = ["pytest>=7"]
 [project.optional-dependencies]
 openai = ["openai>=1.40"]
 anthropic = ["anthropic>=0.40"]
-all = ["openai>=1.40", "anthropic>=0.40"]
+ui = ["gradio>=4"]
+all = ["openai>=1.40", "anthropic>=0.40", "gradio>=4"]
 
 [project.scripts]
 bugfix = "bugfix_agent.cli:main"
 bugfix-bench = "bugfix_agent.bench:main"
+bugfix-ui = "bugfix_agent.ui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

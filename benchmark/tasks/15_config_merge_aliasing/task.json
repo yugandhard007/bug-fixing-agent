@@ -1,0 +1,18 @@
+{
+  "id": "15_config_merge_aliasing",
+  "category": "state",
+  "difficulty": "hard",
+  "issue": "Loading a user config silently changes the shared defaults, so the next user sees the previous user's settings.",
+  "reference_fix": [
+    {
+      "path": "app/config.py",
+      "old": "DEFAULTS = {\"theme\": \"light\", \"editor\": {\"tab_size\": 4, \"wrap\": False}}\n",
+      "new": "import copy\n\nDEFAULTS = {\"theme\": \"light\", \"editor\": {\"tab_size\": 4, \"wrap\": False}}\n"
+    },
+    {
+      "path": "app/config.py",
+      "old": "result = dict(base)",
+      "new": "result = copy.deepcopy(base)"
+    }
+  ]
+}

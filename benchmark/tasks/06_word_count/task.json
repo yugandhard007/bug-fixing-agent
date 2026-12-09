@@ -1,0 +1,13 @@
+{
+  "id": "06_word_count",
+  "category": "string-handling",
+  "difficulty": "easy",
+  "issue": "Word counts are wrong for text with newlines or double spaces, and 'The' and 'the' are counted separately.",
+  "reference_fix": [
+    {
+      "path": "app/text.py",
+      "old": "words = [w.strip(\".,!?;:\") for w in text.split(\" \")]",
+      "new": "words = [w.strip(\".,!?;:\").lower() for w in text.split()]"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "10_flatten",
+  "category": "recursion",
+  "difficulty": "easy",
+  "issue": "flatten returns nested lists instead of a flat list.",
+  "reference_fix": [
+    {
+      "path": "app/lists.py",
+      "old": "result.append(flatten(x))",
+      "new": "result.extend(flatten(x))"
+    }
+  ]
+}

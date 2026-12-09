@@ -1,0 +1,13 @@
+{
+  "id": "11_lru_cache",
+  "category": "state",
+  "difficulty": "medium",
+  "issue": "The cache evicts an entry that was just read.",
+  "reference_fix": [
+    {
+      "path": "app/cache.py",
+      "old": "            return default\n        return self._data[key]",
+      "new": "            return default\n        self._data.move_to_end(key)\n        return self._data[key]"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "19_transfer_atomicity",
+  "category": "cross-module",
+  "difficulty": "hard",
+  "issue": "A failed transfer (insufficient funds) still credits the receiving account, so money is created.",
+  "reference_fix": [
+    {
+      "path": "app/bank.py",
+      "old": "        b.deposit(amount)\n        a.withdraw(amount)",
+      "new": "        a.withdraw(amount)\n        b.deposit(amount)"
+    }
+  ]
+}

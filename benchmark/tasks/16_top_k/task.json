@@ -1,0 +1,13 @@
+{
+  "id": "16_top_k",
+  "category": "logic",
+  "difficulty": "easy",
+  "issue": "The leaderboard shows the lowest scores instead of the highest.",
+  "reference_fix": [
+    {
+      "path": "app/leaderboard.py",
+      "old": "key=lambda kv: (kv[1], kv[0])",
+      "new": "key=lambda kv: (-kv[1], kv[0])"
+    }
+  ]
+}

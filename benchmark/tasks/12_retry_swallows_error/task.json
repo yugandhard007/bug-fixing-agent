@@ -1,0 +1,13 @@
+{
+  "id": "12_retry_swallows_error",
+  "category": "error-handling",
+  "difficulty": "medium",
+  "issue": "When every attempt fails, retry() returns None instead of raising, so callers carry on with bad data.",
+  "reference_fix": [
+    {
+      "path": "app/retry.py",
+      "old": "                except exceptions:\n                    if delay:\n                        time.sleep(delay)\n            return None",
+      "new": "                except exceptions:\n                    if i == attempts - 1:\n                        raise\n                    if delay:\n                        time.sleep(delay)"
+    }
+  ]
+}

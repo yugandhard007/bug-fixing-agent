@@ -1,0 +1,13 @@
+{
+  "id": "03_leap_year",
+  "category": "logic",
+  "difficulty": "easy",
+  "issue": "Year 2000 is reported as not a leap year.",
+  "reference_fix": [
+    {
+      "path": "app/calendar_utils.py",
+      "old": "return year % 4 == 0 and year % 100 != 0",
+      "new": "return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)"
+    }
+  ]
+}

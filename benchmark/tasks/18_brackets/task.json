@@ -1,0 +1,13 @@
+{
+  "id": "18_brackets",
+  "category": "logic",
+  "difficulty": "easy",
+  "issue": "'(()' is reported as balanced.",
+  "reference_fix": [
+    {
+      "path": "app/brackets.py",
+      "old": "    return True\n",
+      "new": "    return not stack\n"
+    }
+  ]
+}

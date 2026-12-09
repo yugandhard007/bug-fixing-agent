@@ -1,0 +1,13 @@
+{
+  "id": "14_float_ledger",
+  "category": "numeric",
+  "difficulty": "medium",
+  "issue": "A ledger whose debits and credits match to the cent is flagged as unbalanced.",
+  "reference_fix": [
+    {
+      "path": "app/ledger.py",
+      "old": "return debits == credits",
+      "new": "return round(debits - credits, 2) == 0"
+    }
+  ]
+}

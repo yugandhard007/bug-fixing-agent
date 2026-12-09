@@ -1,0 +1,13 @@
+{
+  "id": "08_parse_duration",
+  "category": "regex",
+  "difficulty": "easy",
+  "issue": "parse_duration('12h') returns the wrong number of seconds.",
+  "reference_fix": [
+    {
+      "path": "app/duration.py",
+      "old": "_PART = re.compile(r\"(\\d)([hms])\")",
+      "new": "_PART = re.compile(r\"(\\d+)([hms])\")"
+    }
+  ]
+}

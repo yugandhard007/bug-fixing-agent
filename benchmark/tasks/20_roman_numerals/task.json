@@ -1,0 +1,13 @@
+{
+  "id": "20_roman_numerals",
+  "category": "logic",
+  "difficulty": "medium",
+  "issue": "roman_to_int('IV') returns 6 and 'MCMXCIV' is wrong.",
+  "reference_fix": [
+    {
+      "path": "app/roman.py",
+      "old": "    total = 0\n    for ch in s:\n        if ch not in VALUES:\n            raise ValueError(f\"bad numeral {ch!r}\")\n        total += VALUES[ch]\n    return total",
+      "new": "    total = 0\n    for i, ch in enumerate(s):\n        if ch not in VALUES:\n            raise ValueError(f\"bad numeral {ch!r}\")\n        value = VALUES[ch]\n        nxt = VALUES.get(s[i + 1], 0) if i + 1 < len(s) else 0\n        total += -value if value < nxt else value\n    return total"
+    }
+  ]
+}

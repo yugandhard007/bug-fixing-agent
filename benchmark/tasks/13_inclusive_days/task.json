@@ -1,0 +1,13 @@
+{
+  "id": "13_inclusive_days",
+  "category": "off-by-one",
+  "difficulty": "easy",
+  "issue": "A Monday-to-Wednesday rental is charged for 2 days instead of 3.",
+  "reference_fix": [
+    {
+      "path": "app/booking.py",
+      "old": "return (end - start).days",
+      "new": "return (end - start).days + 1"
+    }
+  ]
+}

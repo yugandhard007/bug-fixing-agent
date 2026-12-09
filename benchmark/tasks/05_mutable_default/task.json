@@ -1,0 +1,13 @@
+{
+  "id": "05_mutable_default",
+  "category": "python-gotcha",
+  "difficulty": "medium",
+  "issue": "Tags from one request leak into the next.",
+  "reference_fix": [
+    {
+      "path": "app/tags.py",
+      "old": "def add_tag(tag, tags=[]):\n    \"\"\"Return the tag list with `tag` appended (no duplicates).\"\"\"\n",
+      "new": "def add_tag(tag, tags=None):\n    \"\"\"Return the tag list with `tag` appended (no duplicates).\"\"\"\n    if tags is None:\n        tags = []\n"
+    }
+  ]
+}

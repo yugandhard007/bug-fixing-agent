@@ -1,0 +1,13 @@
+{
+  "id": "01_pagination",
+  "category": "off-by-one",
+  "difficulty": "easy",
+  "issue": "Page 1 of the results skips the first items.",
+  "reference_fix": [
+    {
+      "path": "app/pagination.py",
+      "old": "start = page * size",
+      "new": "start = (page - 1) * size"
+    }
+  ]
+}

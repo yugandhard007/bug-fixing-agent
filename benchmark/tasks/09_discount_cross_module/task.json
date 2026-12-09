@@ -1,0 +1,13 @@
+{
+  "id": "09_discount_cross_module",
+  "category": "cross-module",
+  "difficulty": "medium",
+  "issue": "A 10% discount makes the cart total almost zero.",
+  "reference_fix": [
+    {
+      "path": "app/discounts.py",
+      "old": "return round(price * percent / 100, 2)",
+      "new": "return round(price * (100 - percent) / 100, 2)"
+    }
+  ]
+}

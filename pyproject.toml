@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bugfix-agent"
+version = "0.1.0"
+description = "A test-driven LLM agent that reproduces, localises, patches and verifies bugs in Python projects."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["pytest>=7"]
+
+[project.optional-dependencies]
+openai = ["openai>=1.40"]
+anthropic = ["anthropic>=0.40"]
+all = ["openai>=1.40", "anthropic>=0.40"]
+
+[project.scripts]
+bugfix = "bugfix_agent.cli:main"
+bugfix-bench = "bugfix_agent.bench:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

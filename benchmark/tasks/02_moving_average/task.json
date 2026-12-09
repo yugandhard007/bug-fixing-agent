@@ -1,0 +1,13 @@
+{
+  "id": "02_moving_average",
+  "category": "off-by-one",
+  "difficulty": "easy",
+  "issue": "moving_average drops the last window.",
+  "reference_fix": [
+    {
+      "path": "app/stats.py",
+      "old": "range(len(values) - window)",
+      "new": "range(len(values) - window + 1)"
+    }
+  ]
+}

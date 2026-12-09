@@ -1,0 +1,13 @@
+{
+  "id": "07_binary_search",
+  "category": "boundary",
+  "difficulty": "medium",
+  "issue": "binary_search misses some elements that are in the list.",
+  "reference_fix": [
+    {
+      "path": "app/search.py",
+      "old": "            hi = mid - 1",
+      "new": "            hi = mid"
+    }
+  ]
+}

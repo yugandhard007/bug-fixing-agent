@@ -95,19 +95,25 @@ On the hard suite the localiser puts the right file first in only 5 of the 10 ta
 
 ### Results
 
-Run on 9 Dec 2026 with `claude-sonnet-5-5`, 25-step budget, temperature default. Per-task tables are in [`benchmark/results/`](benchmark/results/).
+Claude models through the Anthropic API, 25-step budget. Core suite run on 9 Dec 2026, hard suite and Haiku runs on 10 Dec 2026. Per-task tables and full JSON (diffs, steps, tokens, timings) are in [`benchmark/results/`](benchmark/results/).
 
-| Model | Setting | Solved | Passed visible but failed hidden | Median steps | Mean tokens / task |
-|---|---|---|---|---|---|
-| claude-sonnet-5-5 | tests only, localisation on | **20/20** | 0 | 5 | 6,823 |
-| claude-sonnet-5-5 | tests only, localisation off | **20/20** | 0 | 5 | 6,658 |
-| claude-sonnet-5-5 | tests + one-line bug report | **20/20** | 0 | 5 | 6,894 |
+| Model | Suite | Setting | Solved | Passed visible, failed hidden | Median steps | Mean tokens / task |
+|---|---|---|---|---|---|---|
+| claude-sonnet-5-5 | core (20) | localisation on | **20/20** | 0 | 5 | 6,823 |
+| claude-sonnet-5-5 | core (20) | localisation off | **20/20** | 0 | 5 | 6,658 |
+| claude-sonnet-5-5 | core (20) | + one-line bug report | **20/20** | 0 | 5 | 6,894 |
+| claude-haiku-5-5 | core (20) | localisation on | **20/20** | 0 | 5 | 7,478 |
+| claude-sonnet-5-5 | hard (12) | localisation on | **12/12** | 0 | 6.5 | 8,724 |
+| claude-sonnet-5-5 | hard (12) | localisation off | **12/12** | 0 | 6 | 9,014 |
+| claude-haiku-5-5 | hard (12) | localisation on | **11/12** | 1 | 6 | 10,130 |
 
 What the numbers say:
-- **Every fix generalised.** No run passed the visible tests while failing the hidden ones, and no run touched a test file. The diffs are the minimal root-cause fixes (for example, reordering withdraw/deposit for the non-atomic transfer, re-raising on the final retry, `Decimal` sums for the ledger).
-- **Short trajectories.** A median of 5 tool calls is close to the minimum a verified fix needs (read the code, edit, run the tests, finish), so the agent is not wandering.
-- **This benchmark is saturated for a frontier model.** Localisation and the bug report made no measurable difference here (tokens within ±2%), because the model finds a single-file bug in a small project without help. These ablations need harder tasks to separate them, which is the next step below.
-- One task in the bug-report run took 607 s of wall time on an API call; the agent itself still used 5 steps.
+- **Sonnet solves all 32 tasks, including every trap.** On the misleading-traceback tasks it fixed the upstream module, not the place that crashed; on the decoy task it fixed `utils/mathx.py` instead of importing the deprecated helper; on both issue-only tasks its reproducing test failed on the original code and passed after the fix.
+- **The one miss is the interesting one.** On the price-parser task Haiku added comma handling, which made every visible test pass, but kept the silent `except ValueError: return text` fallback that the docstring forbids. Only the hidden tests caught it. This is the failure the hidden tests exist for: a fix that looks done and still ships a contract violation.
+- **The hard suite costs more effort.** Median steps rose from 5 to 6–6.5 and tokens by about 30% for Sonnet; Haiku needed the most tokens on the hard suite (10.1k per task).
+- **Localisation did not change outcomes for these models.** With it off, Sonnet still solved 12/12 and used about 3% more tokens. The tasks are small enough to explore directly; the localiser is meant for larger codebases.
+- **Honest limit:** at 32 tasks, a strong model is at ceiling, so these runs show the agent and its guardrails work, not how far it is from failing. The next step for separating models is real bugs from open-source project history (see below).
+- One task in the 9 Dec bug-report run took 607 s of wall time waiting on the API; the agent itself still used 5 steps.
 
 ## Quick start
 
@@ -139,7 +145,7 @@ Model ids default to `gpt-6.2-sol` and `claude-sonnet-5-5`; override with `--mod
 
 ## Limits and next steps
 
-- The benchmark bugs are single-root-cause and small, and a frontier model solves all of them. Next: larger projects (dozens of files) where localisation should matter, tasks with two interacting bugs, a slice of real bugs from open-source history, and runs with smaller, cheaper models to find where they break.
+- Both suites are synthetic and small (at most 12 modules), and Claude Sonnet solves all 32 tasks. Next: real bugs replayed from open-source history (the commit before a fix, with that fix's tests as hidden tests), projects with hundreds of files where localisation should pay off, and tighter step or token budgets to compare cost-efficiency.
 - Only Python and pytest are wired in; the loop itself is language-agnostic as long as there is a test command.
 - Run it as a CI job that opens a pull request with the diff and the model's root-cause summary when the main branch goes red.
 - Add a cost column from token counts and per-model prices.

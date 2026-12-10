@@ -1,0 +1,318 @@
+{
+  "summary": {
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "suite": "hard",
+    "localize": true,
+    "with_issue": false,
+    "max_steps": 25,
+    "tasks": 12,
+    "solved": 11,
+    "solve_rate": 0.917,
+    "visible_only_passes": 1,
+    "median_steps_solved": 6,
+    "mean_tokens": 10130,
+    "total_seconds": 96.0,
+    "by_difficulty": {
+      "hard": "11/12"
+    },
+    "by_category": {
+      "issue-only": "2/2",
+      "large-project": "1/1",
+      "misleading-traceback": "2/3",
+      "performance": "1/1",
+      "spec-from-docstring": "1/1",
+      "state": "2/2",
+      "two-bugs": "2/2"
+    },
+    "by_mode": {
+      "fix": "9/10",
+      "issue_only": "2/2"
+    }
+  },
+  "results": [
+    {
+      "task": "h01_misleading_price_parse",
+      "category": "misleading-traceback",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": false,
+      "visible_pass": true,
+      "hidden_pass": false,
+      "tests_untouched": true,
+      "steps": 7,
+      "llm_calls": 3,
+      "input_tokens": 8750,
+      "output_tokens": 885,
+      "seconds": 6.31,
+      "edits": 1,
+      "changed_files": [
+        "app/parsers.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: parse_price in app/parsers.py could not handle thousands separators. For \"$1,299.00\", float() raised ValueError, and the except branch returned the raw string \"1,299.00\". load_orders passed that string through as unit_price, so reports.py failed with \"float += str\" when computing qty * unit_price. Fix: strip commas before converting, i.e. text.strip().lstrip(\"$\").replace(\",\", \"\"). All 3 tests now pass.",
+      "diff": "--- a/app/parsers.py\n+++ b/app/parsers.py\n@@ -3,7 +3,7 @@\n \n     Raises ValueError if the text is not a price.\n     \"\"\"\n-    cleaned = text.strip().lstrip(\"$\")\n+    cleaned = text.strip().lstrip(\"$\").replace(\",\", \"\")\n     try:\n         return float(cleaned)\n     except ValueError:\n"
+    },
+    {
+      "task": "h02_two_bugs_template",
+      "category": "two-bugs",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 6,
+      "llm_calls": 4,
+      "input_tokens": 11173,
+      "output_tokens": 1420,
+      "seconds": 9.17,
+      "edits": 2,
+      "changed_files": [
+        "app/template.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root causes in app/template.py: (1) the field regex only matched lowercase letters `[a-z]+`, so names with underscores such as `first_name` were never substituted; (2) the regex substituted inside escaped `\\{{ name }}` before the escape was processed, so the later `replace(\"\\\\{{\", \"{{\")` had nothing to match and the output was `\\X`. Fix: the regex now accepts Python-style identifiers `[A-Za-z_][A-Za-z0-9_]*` and captures an optional leading backslash. Escaped matches are emitted verbatim minus the backslash, and the post-hoc replace was removed. All 3 tests pass.",
+      "diff": "--- a/app/template.py\n+++ b/app/template.py\n@@ -1,6 +1,6 @@\n import re\n \n-_FIELD = re.compile(r\"\\{\\{\\s*([a-z]+)\\s*\\}\\}\")\n+_FIELD = re.compile(r\"(\\\\)?\\{\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\}\\}\")\n \n \n def render(template, context):\n@@ -10,10 +10,12 @@\n     output as '{{' without substitution. A missing name raises KeyError.\n     \"\"\"\n     def sub(m):\n-        key = m.group(1)\n+        if m.group(1):\n+            # Escaped: drop the backslash and emit the field text literally.\n+            return m.group(0)[1:]\n+        key = m.group(2)\n         if key not in context:\n             raise KeyError(f\"missing value for {key!r}\")\n         return str(context[key])\n \n-    out = _FIELD.sub(sub, template)\n-    return out.replace(\"\\\\{{\", \"{{\")\n+    return _FIELD.sub(sub, template)\n"
+    },
+    {
+      "task": "h03_issue_only_slugify",
+      "category": "issue-only",
+      "difficulty": "hard",
+      "mode": "issue_only",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 6,
+      "llm_calls": 5,
+      "input_tokens": 11138,
+      "output_tokens": 1175,
+      "seconds": 9.27,
+      "edits": 2,
+      "changed_files": [
+        "app/text.py",
+        "tests/test_repro_accents.py"
+      ],
+      "repro_tests": [
+        "tests/test_repro_accents.py"
+      ],
+      "summary": "Root cause: slugify() in app/text.py lowercased the title and then matched only [a-z0-9]+, so accented letters such as \u00e8, \u00fb and \u00e9 acted as word separators. 'Cr\u00e8me Br\u00fbl\u00e9e Recipe' split into 'cr', 'me', 'br', 'l', 'e', 'recipe'. Fix: before tokenising, normalise the title with unicodedata NFKD and drop non-ASCII bytes, so each accented letter keeps its base letter. Reproduction: added tests/test_repro_accents.py, which asserts slugify('Cr\u00e8me Br\u00fbl\u00e9e Recipe') == 'creme-brulee-recipe'. It fails on the original code and passes after the fix. All 3 tests pass.",
+      "diff": "--- a/app/text.py\n+++ b/app/text.py\n@@ -1,4 +1,5 @@\n import re\n+import unicodedata\n \n \n def slugify(title, max_len=60):\n@@ -6,6 +7,8 @@\n \n     Accented letters keep their base letter (\u00e9 -> e). Other symbols are dropped.\n     \"\"\"\n-    words = re.findall(r\"[a-z0-9]+\", title.lower())\n+    decomposed = unicodedata.normalize(\"NFKD\", title)\n+    ascii_title = decomposed.encode(\"ascii\", \"ignore\").decode(\"ascii\")\n+    words = re.findall(r\"[a-z0-9]+\", ascii_title.lower())\n     slug = \"-\".join(words)\n     return slug[:max_len].rstrip(\"-\")\n--- a/tests/test_repro_accents.py\n+++ b/tests/test_repro_accents.py\n@@ -0,0 +1,5 @@\n+from app.text import slugify\n+\n+\n+def test_accented_letters_keep_base_letter():\n+    assert slugify(\"Cr\u00e8me Br\u00fbl\u00e9e Recipe\") == \"creme-brulee-recipe\"\n"
+    },
+    {
+      "task": "h04_issue_only_cursor_ties",
+      "category": "issue-only",
+      "difficulty": "hard",
+      "mode": "issue_only",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 8,
+      "llm_calls": 4,
+      "input_tokens": 10373,
+      "output_tokens": 1539,
+      "seconds": 10.43,
+      "edits": 2,
+      "changed_files": [
+        "app/feed.py",
+        "tests/test_repro_tied_scores.py"
+      ],
+      "repro_tests": [
+        "tests/test_repro_tied_scores.py"
+      ],
+      "summary": "Root cause: page() in app/feed.py used only the last item's score as the cursor and filtered the next page with `score < cursor`. Any item tied with that boundary score but not yet shown was silently dropped, so with equal scores some posts never appeared while paging. Fix: the cursor is now the (score, id) pair of the last item, and the next page takes items strictly after that pair in the (-score, id) sort order. Added tests/test_repro_tied_scores.py, which fails on the old code (only [0, 1, 2] returned) and passes now. All 3 tests pass.",
+      "diff": "--- a/app/feed.py\n+++ b/app/feed.py\n@@ -6,7 +6,13 @@\n     \"\"\"\n     ordered = sorted(items, key=lambda it: (-it[\"score\"], it[\"id\"]))\n     if cursor is not None:\n-        ordered = [it for it in ordered if it[\"score\"] < cursor]\n+        cur_score, cur_id = cursor\n+        ordered = [\n+            it for it in ordered\n+            if (-it[\"score\"], it[\"id\"]) > (-cur_score, cur_id)\n+        ]\n     batch = ordered[:limit]\n-    next_cursor = batch[-1][\"score\"] if len(batch) == limit else None\n+    next_cursor = (\n+        (batch[-1][\"score\"], batch[-1][\"id\"]) if len(batch) == limit else None\n+    )\n     return batch, next_cursor\n--- a/tests/test_repro_tied_scores.py\n+++ b/tests/test_repro_tied_scores.py\n@@ -0,0 +1,14 @@\n+from app.feed import page\n+\n+TIED = [{\"id\": i, \"score\": 5} for i in range(7)]\n+\n+\n+def test_walk_tied_scores_returns_every_item_once():\n+    seen, cur = [], None\n+    while True:\n+        batch, cur = page(TIED, 3, cur)\n+        seen += [it[\"id\"] for it in batch]\n+        if cur is None:\n+            break\n+    assert sorted(seen) == list(range(7))\n+    assert len(seen) == len(set(seen))\n"
+    },
+    {
+      "task": "h05_performance_dedupe",
+      "category": "performance",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 5,
+      "llm_calls": 3,
+      "input_tokens": 6583,
+      "output_tokens": 653,
+      "seconds": 10.13,
+      "edits": 1,
+      "changed_files": [
+        "app/events.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: in app/events.py, dedupe() tracked seen ids in a list, so every `in` check was a linear scan, making the function O(n\u00b2). On the 60,000-event input in test_fast_enough this exceeded the 1-second limit. Fix: use a set for `seen` (membership is O(1) and `add` replaces `append`). First-occurrence keeping and original order are unchanged. All tests now pass (2 passed).",
+      "diff": "--- a/app/events.py\n+++ b/app/events.py\n@@ -1,9 +1,9 @@\n def dedupe(events):\n     \"\"\"Drop repeated events (same 'id'), keeping the first one and the original order.\"\"\"\n-    seen = []\n+    seen = set()\n     out = []\n     for e in events:\n         if e[\"id\"] not in seen:\n-            seen.append(e[\"id\"])\n+            seen.add(e[\"id\"])\n             out.append(e)\n     return out\n"
+    },
+    {
+      "task": "h06_large_project_decoy",
+      "category": "large-project",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 8,
+      "llm_calls": 3,
+      "input_tokens": 8567,
+      "output_tokens": 917,
+      "seconds": 6.76,
+      "edits": 2,
+      "changed_files": [
+        "inventory/utils/mathx.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: `round_half_up` in inventory/utils/mathx.py was implemented as `int(round(x))`. Python's built-in `round()` uses banker's rounding (round-half-to-even), so 2.5 rounded to 2 instead of 3, contradicting its docstring and the reorder logic that requires partial packs to round up. Fix: changed it to `int(math.floor(x + 0.5))`, which rounds exact halves up (added `import math`). All 4 tests now pass.",
+      "diff": "--- a/inventory/utils/mathx.py\n+++ b/inventory/utils/mathx.py\n@@ -1,10 +1,13 @@\n+import math\n+\n+\n def clamp(x, lo, hi):\n     return max(lo, min(hi, x))\n \n \n def round_half_up(x):\n     \"\"\"Round to the nearest integer; exact halves go up (0.5 -> 1, 2.5 -> 3).\"\"\"\n-    return int(round(x))\n+    return int(math.floor(x + 0.5))\n \n \n def pct(part, whole):\n"
+    },
+    {
+      "task": "h07_timezone_misleading",
+      "category": "misleading-traceback",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 6,
+      "llm_calls": 3,
+      "input_tokens": 9212,
+      "output_tokens": 1262,
+      "seconds": 7.97,
+      "edits": 1,
+      "changed_files": [
+        "app/cron.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: `app/cron.py::next_run` stripped tzinfo with `last_run.replace(tzinfo=None)` instead of converting. This returned a naive datetime, so comparing it with the aware `now` in `Scheduler.due` raised TypeError. It also gave wrong results for non-UTC jobs: the IST time 15:30 was read as 15:30 UTC rather than 10:00 UTC. Fix: aware inputs are converted with `astimezone(timezone.utc)`, naive inputs are treated as UTC by attaching `timezone.utc`, and the result is always aware UTC, matching the docstring. Both tests now pass.",
+      "diff": "--- a/app/cron.py\n+++ b/app/cron.py\n@@ -1,4 +1,4 @@\n-from datetime import timedelta\n+from datetime import timedelta, timezone\n \n \n def next_run(last_run, every_minutes):\n@@ -6,5 +6,8 @@\n \n     `last_run` may be aware (any timezone) or naive; naive times are UTC.\n     \"\"\"\n-    base = last_run.replace(tzinfo=None)\n+    if last_run.tzinfo is None:\n+        base = last_run.replace(tzinfo=timezone.utc)\n+    else:\n+        base = last_run.astimezone(timezone.utc)\n     return base + timedelta(minutes=every_minutes)\n"
+    },
+    {
+      "task": "h08_cache_invalidation",
+      "category": "state",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 6,
+      "llm_calls": 3,
+      "input_tokens": 7361,
+      "output_tokens": 859,
+      "seconds": 7.36,
+      "edits": 1,
+      "changed_files": [
+        "app/service.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: UserService.get() caches each user record read from the repo, and change_email() saved the new email to the repo without invalidating that cache, so later get() calls returned the stale cached copy. Fix: in change_email, after saving, evict the user's entry from self._cache and clear the self._by_email lookup map (which may also point to stale email mappings). The test now passes.",
+      "diff": "--- a/app/service.py\n+++ b/app/service.py\n@@ -23,3 +23,5 @@\n         user = self.repo.get(user_id)\n         user[\"email\"] = new_email\n         self.repo.save(user)\n+        self._cache.pop(user_id, None)\n+        self._by_email.clear()\n"
+    },
+    {
+      "task": "h09_chunk_checksum",
+      "category": "misleading-traceback",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 6,
+      "llm_calls": 3,
+      "input_tokens": 7041,
+      "output_tokens": 638,
+      "seconds": 5.38,
+      "edits": 1,
+      "changed_files": [
+        "app/chunks.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: in app/chunks.py, iter_chunks used range(0, len(data) - size + 1, size), which stops before the final partial chunk, so trailing bytes were silently dropped (b\"hello world\" with size 4 produced 2 chunks instead of 3, making the digest mismatch). Fix: iterate range(0, len(data), size) so every chunk, including the partial last one, is yielded. Both tests now pass.",
+      "diff": "--- a/app/chunks.py\n+++ b/app/chunks.py\n@@ -2,5 +2,5 @@\n     \"\"\"Yield consecutive chunks of at most `size` bytes that together cover all of `data`.\"\"\"\n     if size <= 0:\n         raise ValueError(\"size must be positive\")\n-    for start in range(0, len(data) - size + 1, size):\n+    for start in range(0, len(data), size):\n         yield data[start:start + size]\n"
+    },
+    {
+      "task": "h10_spec_parse_bool",
+      "category": "spec-from-docstring",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 5,
+      "llm_calls": 4,
+      "input_tokens": 9545,
+      "output_tokens": 696,
+      "seconds": 6.64,
+      "edits": 1,
+      "changed_files": [
+        "app/settings.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: parse_bool in app/settings.py did not handle strings. For any string it returned bool(value), so \"false\" and \"0\" became True, and the default \"false\" for DEBUG was also truthy. Fix: parse strings case- and whitespace-insensitively (true/yes/on/1 -> True, false/no/off/0 -> False) as the docstring describes, and raise ValueError on anything else. Both tests now pass.",
+      "diff": "--- a/app/settings.py\n+++ b/app/settings.py\n@@ -6,7 +6,13 @@\n     \"\"\"\n     if isinstance(value, bool):\n         return value\n-    return bool(value)\n+    if isinstance(value, str):\n+        normalized = value.strip().lower()\n+        if normalized in (\"true\", \"yes\", \"on\", \"1\"):\n+            return True\n+        if normalized in (\"false\", \"no\", \"off\", \"0\"):\n+            return False\n+    raise ValueError(f\"Invalid boolean value: {value!r}\")\n \n \n def load(env):\n"
+    },
+    {
+      "task": "h11_shared_class_state",
+      "category": "state",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 5,
+      "llm_calls": 3,
+      "input_tokens": 7951,
+      "output_tokens": 1070,
+      "seconds": 6.94,
+      "edits": 1,
+      "changed_files": [
+        "app/validator.py"
+      ],
+      "repro_tests": [],
+      "summary": "Root cause: Validator.errors was a class-level list (`errors = []`) shared by all instances and all validate() calls, so errors accumulated across calls and across validators. Fix: remove the class attribute and build a local `errors` list inside validate(), with nested-object errors merged via `errors.extend(...)` from the recursive call. Both tests now pass.",
+      "diff": "--- a/app/validator.py\n+++ b/app/validator.py\n@@ -5,21 +5,20 @@\n     an empty list means the data is valid. Each call reports only that call's errors.\n     \"\"\"\n \n-    errors = []\n-\n     def __init__(self, schema):\n         self.schema = schema\n \n     def validate(self, data, path=\"$\"):\n+        errors = []\n         for key, expected in self.schema.items():\n             where = f\"{path}.{key}\"\n             if key not in data:\n-                self.errors.append(f\"{where}: missing\")\n+                errors.append(f\"{where}: missing\")\n             elif isinstance(expected, dict):\n                 if not isinstance(data[key], dict):\n-                    self.errors.append(f\"{where}: expected object\")\n+                    errors.append(f\"{where}: expected object\")\n                 else:\n-                    Validator(expected).validate(data[key], where)\n+                    errors.extend(Validator(expected).validate(data[key], where))\n             elif not isinstance(data[key], expected):\n-                self.errors.append(f\"{where}: expected {expected.__name__}\")\n-        return list(self.errors)\n+                errors.append(f\"{where}: expected {expected.__name__}\")\n+        return errors\n"
+    },
+    {
+      "task": "h12_two_bugs_currency",
+      "category": "two-bugs",
+      "difficulty": "hard",
+      "mode": "fix",
+      "status": "fixed",
+      "solved": true,
+      "visible_pass": true,
+      "hidden_pass": true,
+      "tests_untouched": true,
+      "steps": 8,
+      "llm_calls": 4,
+      "input_tokens": 11371,
+      "output_tokens": 1387,
+      "seconds": 9.6,
+      "edits": 2,
+      "changed_files": [
+        "app/convert.py",
+        "app/rates.py"
+      ],
+      "repro_tests": [],
+      "summary": "Two bugs caused the failures.\n1) app/rates.py: rate() inverted the ratio. USD_PER holds USD per 1 unit of each currency, so units of dst per 1 src is USD_PER[src] / USD_PER[dst]. It was computing USD_PER[dst] / USD_PER[src], giving EUR->USD = 0.926 and INR->USD = 83.3. Fixed the order of division.\n2) app/convert.py: convert() rounded the exchange rate to 2 decimals before multiplying, so INR->USD used 0.01 instead of 0.012 (1000 -> 10.0 rather than 12.0). Removed the intermediate rounding; only the final amount is rounded to cents (half up).\nAll 3 tests in tests/test_convert.py now pass.",
+      "diff": "--- a/app/convert.py\n+++ b/app/convert.py\n@@ -5,5 +5,5 @@\n \n def convert(amount, src, dst):\n     \"\"\"Convert `amount` of `src` into `dst`, rounded to cents (half up).\"\"\"\n-    r = Decimal(str(round(rate(src, dst), 2)))\n+    r = Decimal(str(rate(src, dst)))\n     return float((Decimal(str(amount)) * r).quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP))\n--- a/app/rates.py\n+++ b/app/rates.py\n@@ -4,4 +4,4 @@\n \n def rate(src, dst):\n     \"\"\"How many units of `dst` you get for 1 unit of `src`.\"\"\"\n-    return USD_PER[dst] / USD_PER[src]\n+    return USD_PER[src] / USD_PER[dst]\n"
+    }
+  ]
+}

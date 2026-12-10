@@ -4,6 +4,10 @@ An LLM agent that fixes failing tests in a Python project on its own: it reprodu
 
 When the tests pass but a user reports a bug, it works the other way round: it first writes a new test that reproduces the report, proves that test fails on the original code, and only then fixes the code.
 
+**Demo** (live run in the web UI: two seeded bugs fixed, with the diff and every agent step; recorded with Claude): [full video with captions](assets/demo.mp4)
+
+![Demo](assets/demo.gif)
+
 It comes with two benchmarks scored against hidden tests: a 20-task core suite and a 12-task hard suite built to break agents (misleading tracebacks, two interacting bugs, a decoy helper in a bigger project, bugs with no failing test). A change to the prompt, the tools or the model shows up as a number instead of an impression.
 
 `examples/invoice_app` is a ready-made broken project to try it on: invoice totals lose their cents, and the cause sits in a different module from the failing test.

@@ -77,3 +77,49 @@ def test_brief_contains_localisation_and_issue(buggy_project):
     assert "- calc/ops.py" in seen["brief"]
     assert "Bug report from a user: 2 + 3 gives -1" in seen["brief"]
     assert "tests/test_ops.py::test_add" in seen["brief"]
+
+
+def _passing(project):
+    (project / "calc/ops.py").write_text("def add(a, b):\n    if a == 7:\n        return 0\n    return a + b\n\ndef mul(a, b):\n    return a * b\n")
+    return project
+
+
+REPRO = ("create_file", {"path": "tests/test_repro.py",
+                         "content": "from calc.ops import add\n\ndef test_seven():\n    assert add(7, 1) == 8\n"})
+REPRO_FIX = ("edit_file", {"path": "calc/ops.py", "old": "    if a == 7:\n        return 0\n", "new": ""})
+
+
+def test_reproduce_then_fix(buggy_project):
+    p = _passing(buggy_project)
+    res, _ = run(p, [[REPRO], [REPRO_FIX], [("finish", {"summary": "removed special case"})]])
+    assert res.status == "already_passing"  # no issue given -> nothing to do
+    ws = Workspace(p, TEST_CMD)
+    try:
+        res = BugFixAgent(ScriptedLLM([[REPRO], [REPRO_FIX], [("finish", {"summary": "ok"})]])).fix(ws, issue="add(7, 1) returns 0")
+    finally:
+        ws.cleanup()
+    assert res.fixed and res.mode == "reproduce_then_fix" and res.repro_tests == ["tests/test_repro.py"]
+
+
+def test_repro_rejected_without_new_test_or_if_it_passes_on_original(buggy_project):
+    p = _passing(buggy_project)
+    useless = ("create_file", {"path": "tests/test_repro.py",
+                               "content": "from calc.ops import add\n\ndef test_ok():\n    assert add(1, 1) == 2\n"})
+    importerr = ("create_file", {"path": "tests/test_repro2.py",
+                                 "content": "from calc.ops import twice\n\ndef test_x():\n    assert twice(2) == 4\n"})
+    add_twice = ("edit_file", {"path": "calc/ops.py", "old": "def mul(a, b):", "new": "def twice(x):\n    return 2 * x\n\n\ndef mul(a, b):"})
+    ws = Workspace(p, TEST_CMD)
+    try:
+        res = BugFixAgent(ScriptedLLM([[REPRO_FIX], [("finish", {"summary": "a"})], [useless], [("finish", {"summary": "b"})]]),
+                          max_steps=4).fix(ws, issue="add(7, 1) returns 0")
+    finally:
+        ws.cleanup()
+    assert not res.fixed
+    rejections = [s.result for s in res.trajectory if s.tool == "finish"]
+    assert "add a new test file" in rejections[0] and "also passes on the ORIGINAL" in rejections[1]
+    ws = Workspace(p, TEST_CMD)
+    try:
+        res = BugFixAgent(ScriptedLLM([[importerr, add_twice], [("finish", {"summary": "c"})]]), max_steps=3).fix(ws, issue="x")
+    finally:
+        ws.cleanup()
+    assert "errors out instead of failing" in res.trajectory[-1].result

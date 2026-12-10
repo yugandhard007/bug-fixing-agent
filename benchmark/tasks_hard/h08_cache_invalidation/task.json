@@ -1,0 +1,14 @@
+{
+  "id": "h08_cache_invalidation",
+  "category": "state",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "After a user changes their email, the profile page keeps showing the old one, and the old address still logs them in.",
+  "reference_fix": [
+    {
+      "path": "app/service.py",
+      "old": "        user = self.repo.get(user_id)\n        user[\"email\"] = new_email\n        self.repo.save(user)",
+      "new": "        user = self.repo.get(user_id)\n        self._by_email.pop(user[\"email\"], None)\n        user[\"email\"] = new_email\n        self.repo.save(user)\n        self._cache.pop(user_id, None)"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "h06_large_project_decoy",
+  "category": "large-project",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Reorder quantities are one pack short whenever the calculation lands exactly on half a pack.",
+  "reference_fix": [
+    {
+      "path": "inventory/utils/mathx.py",
+      "old": "    return int(round(x))",
+      "new": "    import math\n\n    return int(math.floor(x + 0.5))"
+    }
+  ]
+}

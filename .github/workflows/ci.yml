@@ -15,4 +15,4 @@ jobs:
       - name: Unit tests and benchmark integrity
         run: python -m pytest -q
       - name: Benchmark harness check (reference fixes, no API key)
-        run: bugfix-bench --provider oracle --out /tmp/bench
+        run: bugfix-bench --provider oracle --suite all --out /tmp/bench

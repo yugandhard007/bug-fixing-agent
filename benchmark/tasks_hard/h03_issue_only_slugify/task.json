@@ -1,0 +1,25 @@
+{
+  "id": "h03_issue_only_slugify",
+  "category": "issue-only",
+  "difficulty": "hard",
+  "mode": "issue_only",
+  "issue": "slugify('Crème Brûlée Recipe') returns 'cr-me-br-l-e-recipe'. Accented letters should keep their base letter, giving 'creme-brulee-recipe'.",
+  "reference_fix": [
+    {
+      "path": "app/text.py",
+      "old": "import re\n",
+      "new": "import re\nimport unicodedata\n"
+    },
+    {
+      "path": "app/text.py",
+      "old": "    words = re.findall(r\"[a-z0-9]+\", title.lower())",
+      "new": "    ascii_title = unicodedata.normalize(\"NFKD\", title).encode(\"ascii\", \"ignore\").decode()\n    words = re.findall(r\"[a-z0-9]+\", ascii_title.lower())"
+    }
+  ],
+  "reference_repro": [
+    {
+      "path": "tests/test_repro_accents.py",
+      "content": "from app.text import slugify\n\n\ndef test_accents_keep_base_letter():\n    assert slugify(\"Crème Brûlée Recipe\") == \"creme-brulee-recipe\"\n"
+    }
+  ]
+}

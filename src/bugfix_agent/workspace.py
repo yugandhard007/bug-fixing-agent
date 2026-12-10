@@ -19,6 +19,7 @@ from pathlib import Path
 IGNORED_DIRS = {".git", "__pycache__", ".pytest_cache", ".venv", "venv", "node_modules", ".mypy_cache"}
 DEFAULT_PROTECTED = ("tests/*", "test_*.py", "*_test.py", "conftest.py", "*/tests/*", "*/test_*.py", "*/conftest.py")
 MAX_READ_BYTES = 200_000
+MAX_CREATE_BYTES = 100_000
 
 
 class WorkspaceError(Exception):
@@ -65,7 +66,17 @@ class Workspace:
         return path.relative_to(self.root).as_posix()
 
     def is_protected(self, rel: str) -> bool:
+        """Existing test files are read-only. Tests the agent creates itself are not."""
+        return rel in self._original and any(fnmatch.fnmatch(rel, pat) for pat in self.protected)
+
+    def is_test_path(self, rel: str) -> bool:
         return any(fnmatch.fnmatch(rel, pat) for pat in self.protected)
+
+    def created_files(self) -> list[str]:
+        return [p for p in self.files() if p not in self._original]
+
+    def created_tests(self) -> list[str]:
+        return [p for p in self.created_files() if self.is_test_path(p)]
 
     def files(self) -> list[str]:
         out = []
@@ -139,11 +150,40 @@ class Workspace:
         self.edits += 1
         return f"edited {rel} (edit #{self.edits})"
 
+    def create_file(self, path: str, content: str) -> str:
+        """Create a new file (for example a reproducing test). Existing files cannot be overwritten."""
+        target = self.resolve(path)
+        rel = self.rel(target)
+        if target.exists():
+            raise WorkspaceError(f"'{rel}' already exists; use edit_file to change it")
+        if len(content.encode("utf-8")) > MAX_CREATE_BYTES:
+            raise WorkspaceError("file too large")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        self.edits += 1
+        return f"created {rel}"
+
+    def run_on_original(self, files: list[str]) -> TestRun:
+        """Run the test command on a fresh copy of the ORIGINAL project plus the given new files.
+
+        Used to check that a reproducing test really fails before the fix.
+        """
+        with tempfile.TemporaryDirectory(prefix="bugfix-orig-") as tmp:
+            root = Path(tmp).resolve() / "project"
+            shutil.copytree(self.source, root, ignore=shutil.ignore_patterns(*IGNORED_DIRS))
+            for rel in files:
+                (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(self.root / rel, root / rel)
+            return self._run(root)
+
     def run_tests(self) -> TestRun:
+        return self._run(self.root)
+
+    def _run(self, cwd: Path) -> TestRun:
         env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         try:
             proc = subprocess.run(
-                self.test_cmd, shell=True, cwd=self.root, env=env,
+                self.test_cmd, shell=True, cwd=cwd, env=env,
                 capture_output=True, text=True, timeout=self.test_timeout,
             )
         except subprocess.TimeoutExpired as exc:
@@ -167,6 +207,7 @@ class Workspace:
     def apply_to_source(self) -> list[str]:
         changed = self.changed_files()
         for rel in changed:
+            (self.source / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(self.root / rel, self.source / rel)
         return changed
 

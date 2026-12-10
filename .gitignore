@@ -7,5 +7,4 @@ venv/
 .env
 .env.*
 !.env.example
-benchmark/results/*.json
 traces/

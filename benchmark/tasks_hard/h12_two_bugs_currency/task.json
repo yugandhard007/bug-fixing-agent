@@ -1,0 +1,19 @@
+{
+  "id": "h12_two_bugs_currency",
+  "category": "two-bugs",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Currency conversion is wrong: EUR to USD comes out lower than the amount, and small-rate currencies like INR are off by up to 20%.",
+  "reference_fix": [
+    {
+      "path": "app/rates.py",
+      "old": "    return USD_PER[dst] / USD_PER[src]",
+      "new": "    return USD_PER[src] / USD_PER[dst]"
+    },
+    {
+      "path": "app/convert.py",
+      "old": "    r = Decimal(str(round(rate(src, dst), 2)))",
+      "new": "    r = Decimal(str(rate(src, dst)))"
+    }
+  ]
+}

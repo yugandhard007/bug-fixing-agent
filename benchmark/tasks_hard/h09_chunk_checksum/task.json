@@ -1,0 +1,14 @@
+{
+  "id": "h09_chunk_checksum",
+  "category": "misleading-traceback",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Uploads of files whose size is not a multiple of the chunk size fail the integrity check.",
+  "reference_fix": [
+    {
+      "path": "app/chunks.py",
+      "old": "range(0, len(data) - size + 1, size)",
+      "new": "range(0, len(data), size)"
+    }
+  ]
+}

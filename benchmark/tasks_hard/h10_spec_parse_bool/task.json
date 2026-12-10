@@ -1,0 +1,14 @@
+{
+  "id": "h10_spec_parse_bool",
+  "category": "spec-from-docstring",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "DEBUG=0 in the environment still turns debug mode on.",
+  "reference_fix": [
+    {
+      "path": "app/settings.py",
+      "old": "    if isinstance(value, bool):\n        return value\n    return bool(value)",
+      "new": "    if isinstance(value, bool):\n        return value\n    text = str(value).strip().lower()\n    if text in {\"true\", \"yes\", \"on\", \"1\"}:\n        return True\n    if text in {\"false\", \"no\", \"off\", \"0\"}:\n        return False\n    raise ValueError(f\"not a boolean: {value!r}\")"
+    }
+  ]
+}

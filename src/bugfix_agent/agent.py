@@ -27,7 +27,7 @@ How to work:
 5. When the tests pass, call `finish` with a short summary of the cause and the fix.
 
 Rules:
-- Test files are read-only. Never try to change them.
+- Existing test files are read-only. Never try to change them. You may add NEW test files with create_file.
 - edit_file replaces one exact snippet. Copy the old text exactly from read_file output, without the line-number prefix.
 - Keep the public behaviour that the other tests rely on.
 """
@@ -49,6 +49,10 @@ TOOLS: list[dict] = [
          "path": {"type": "string"},
          "old": {"type": "string", "description": "Exact text to replace (must occur once)"},
          "new": {"type": "string", "description": "Replacement text"}}, "required": ["path", "old", "new"]}},
+    {"name": "create_file", "description": "Create a NEW file, e.g. tests/test_repro_<topic>.py. Cannot overwrite existing files.",
+     "parameters": {"type": "object", "properties": {
+         "path": {"type": "string"},
+         "content": {"type": "string"}}, "required": ["path", "content"]}},
     {"name": "run_tests", "description": "Run the project's test command and return the result.",
      "parameters": {"type": "object", "properties": {}}},
     {"name": "finish", "description": "Call when the tests pass. Give the root cause and the fix.",
@@ -68,6 +72,7 @@ class Step:
 @dataclass
 class FixResult:
     status: str                       # fixed | not_fixed | already_passing | budget_exhausted
+    mode: str = ""                    # fix_failing_tests | reproduce_then_fix
     steps: int = 0
     llm_calls: int = 0
     input_tokens: int = 0
@@ -77,6 +82,7 @@ class FixResult:
     summary: str = ""
     diff: str = ""
     changed_files: list[str] = field(default_factory=list)
+    repro_tests: list[str] = field(default_factory=list)
     trajectory: list[Step] = field(default_factory=list)
 
     @property
@@ -98,9 +104,12 @@ class BugFixAgent:
         if self.verbose:
             print(msg, flush=True)
 
-    def _brief(self, ws: Workspace, output: str, issue: str | None = None) -> str:
+    def _brief(self, ws: Workspace, output: str, issue: str | None = None, repro: bool = False) -> str:
         parts = [
-            "The test command is failing.",
+            ("The test suite currently PASSES, but a user has reported a bug. First reproduce it: add a new "
+             "test file under tests/ with create_file that fails on the current code. Then fix the code so "
+             "every test passes. Your new test is checked against the original code and must fail there."
+             if repro else "The test command is failing."),
             f"Test command: `{ws.test_cmd}`",
             f"Result: {summary_line(output) or 'see output'}",
         ]
@@ -110,7 +119,7 @@ class BugFixAgent:
         if failing:
             parts.append("Failing tests:\n" + "\n".join(f"- {t}" for t in failing[:15]))
         if self.localize:
-            ranked = suspects(output, ws.files(), ws.is_protected,
+            ranked = suspects(output, ws.files(), ws.is_test_path,
                               read=lambda rel: ws._read_text(ws.resolve(rel)))
             if ranked:
                 parts.append("Suspect source files, most likely first (from tracebacks and the failing tests' imports):\n"
@@ -132,6 +141,8 @@ class BugFixAgent:
                 return ws.search_code(args["pattern"], args.get("glob", "*.py")), True
             if name == "edit_file":
                 return ws.edit_file(args["path"], args["old"], args["new"]), True
+            if name == "create_file":
+                return ws.create_file(args["path"], args["content"]), True
             if name == "run_tests":
                 run = ws.run_tests()
                 head = "PASSED" if run.passed else "FAILED"
@@ -142,16 +153,19 @@ class BugFixAgent:
         except KeyError as exc:
             return f"Error: missing argument {exc}", False
 
-    def fix(self, ws: Workspace, issue: str | None = None) -> FixResult:
+    def fix(self, ws: Workspace, issue: str | None = None, reproduce: bool = True) -> FixResult:
+        """Fix failing tests; or, if the tests pass and an issue is given, reproduce it first, then fix."""
         t0 = time.time()
         res = FixResult(status="not_fixed")
         first = ws.run_tests()
-        if first.passed:
+        repro = first.passed and bool(issue) and reproduce
+        if first.passed and not repro:
             res.status = "already_passing"
             res.seconds = time.time() - t0
             return res
+        res.mode = "reproduce_then_fix" if repro else "fix_failing_tests"
 
-        history: list[dict] = [{"role": "user", "content": self._brief(ws, first.output, issue)}]
+        history: list[dict] = [{"role": "user", "content": self._brief(ws, first.output, issue, repro)}]
         while res.steps < self.max_steps:
             reply = self.llm.chat(SYSTEM_PROMPT, history, TOOLS)
             res.llm_calls += 1
@@ -172,12 +186,15 @@ class BugFixAgent:
                 res.steps += 1
                 if call.name == "finish":
                     check = ws.run_tests()
-                    if check.passed:
+                    problem = None if check.passed else "Rejected: the tests still fail.\n" + tail(check.output, 3000)
+                    if problem is None and repro:
+                        problem = self._check_repro(ws, res)
+                    if problem is None:
                         res.status = "fixed"
                         res.summary = str(call.args.get("summary", ""))
                         res.trajectory.append(Step(res.steps, "finish", call.args, "verified: tests pass", True))
                         return self._close(ws, res, t0)
-                    out = "Rejected: the tests still fail.\n" + tail(check.output, 3000)
+                    out = problem
                     results.append((call.id, out))
                     res.trajectory.append(Step(res.steps, "finish", call.args, out[:500], False))
                     continue
@@ -189,6 +206,24 @@ class BugFixAgent:
 
         res.status = "budget_exhausted"
         return self._close(ws, res, t0)
+
+    @staticmethod
+    def _check_repro(ws: Workspace, res: FixResult) -> str | None:
+        """A reproducing test must exist, and must fail on the original code."""
+        new_tests = ws.created_tests()
+        if not new_tests:
+            return "Rejected: add a new test file under tests/ that reproduces the reported bug before finishing."
+        before = ws.run_on_original(new_tests)
+        if not before.passed and before.exit_code != 1:
+            # pytest exit code 1 = tests ran and failed; 2+ = collection/import error, which proves nothing
+            return ("Rejected: on the ORIGINAL code your new test errors out instead of failing an assertion "
+                    "(for example it imports something that does not exist yet). It must fail by assertion.\n"
+                    + tail(before.output, 1500))
+        if before.passed:
+            return ("Rejected: your new test also passes on the ORIGINAL code, so it does not reproduce the bug. "
+                    "Make it assert the behaviour the user expects.")
+        res.repro_tests = new_tests
+        return None
 
     @staticmethod
     def _close(ws: Workspace, res: FixResult, t0: float) -> FixResult:

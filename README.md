@@ -2,6 +2,10 @@
 
 An LLM agent that fixes failing tests in a Python project on its own: it reproduces the failure, narrows down the suspect files, reads the code, makes a small patch, and re-runs the tests until they pass. A fix is accepted only when the test command really passes, never on the model's word.
 
+**Demo** (live run in the web UI: two seeded bugs fixed, with the diff and every agent step; recorded with Claude): [full video with captions](assets/demo.mp4)
+
+![Demo](assets/demo.gif)
+
 It comes with a 20-task benchmark of seeded bugs, scored against hidden tests, so a change to the prompt, the tools or the model shows up as a number instead of an impression.
 
 `examples/invoice_app` is a ready-made broken project to try it on: invoice totals lose their cents, and the cause sits in a different module from the failing test.

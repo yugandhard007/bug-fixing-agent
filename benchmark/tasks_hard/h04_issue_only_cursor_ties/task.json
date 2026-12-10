@@ -1,0 +1,20 @@
+{
+  "id": "h04_issue_only_cursor_ties",
+  "category": "issue-only",
+  "difficulty": "hard",
+  "mode": "issue_only",
+  "issue": "When several posts have the same score, some of them never show up while paging through the feed.",
+  "reference_fix": [
+    {
+      "path": "app/feed.py",
+      "old": "    if cursor is not None:\n        ordered = [it for it in ordered if it[\"score\"] < cursor]\n    batch = ordered[:limit]\n    next_cursor = batch[-1][\"score\"] if len(batch) == limit else None",
+      "new": "    if cursor is not None:\n        last_score, last_id = cursor\n        ordered = [it for it in ordered if (-it[\"score\"], it[\"id\"]) > (-last_score, last_id)]\n    batch = ordered[:limit]\n    next_cursor = (batch[-1][\"score\"], batch[-1][\"id\"]) if len(batch) == limit else None"
+    }
+  ],
+  "reference_repro": [
+    {
+      "path": "tests/test_repro_ties.py",
+      "content": "from app.feed import page\n\n\ndef test_ties_not_skipped():\n    items = [{\"id\": i, \"score\": 5} for i in range(4)]\n    seen, cur = [], None\n    while True:\n        batch, cur = page(items, 2, cur)\n        seen += [it[\"id\"] for it in batch]\n        if cur is None:\n            break\n    assert seen == [0, 1, 2, 3]\n"
+    }
+  ]
+}

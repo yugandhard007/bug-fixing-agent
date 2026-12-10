@@ -1,0 +1,19 @@
+{
+  "id": "h07_timezone_misleading",
+  "category": "misleading-traceback",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "The scheduler crashes with 'can't compare offset-naive and offset-aware datetimes', and jobs created in India run 5.5 hours late.",
+  "reference_fix": [
+    {
+      "path": "app/cron.py",
+      "old": "from datetime import timedelta",
+      "new": "from datetime import timedelta, timezone"
+    },
+    {
+      "path": "app/cron.py",
+      "old": "    base = last_run.replace(tzinfo=None)",
+      "new": "    if last_run.tzinfo is None:\n        last_run = last_run.replace(tzinfo=timezone.utc)\n    base = last_run.astimezone(timezone.utc)"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "h11_shared_class_state",
+  "category": "state",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Validating one payload reports errors from a previous, unrelated payload.",
+  "reference_fix": [
+    {
+      "path": "app/validator.py",
+      "old": "    errors = []\n\n    def __init__(self, schema):\n        self.schema = schema\n\n    def validate(self, data, path=\"$\"):\n        for key",
+      "new": "    def __init__(self, schema):\n        self.schema = schema\n\n    def validate(self, data, path=\"$\"):\n        self.errors = []\n        for key"
+    },
+    {
+      "path": "app/validator.py",
+      "old": "                    Validator(expected).validate(data[key], where)",
+      "new": "                    self.errors.extend(Validator(expected).validate(data[key], where))"
+    }
+  ]
+}

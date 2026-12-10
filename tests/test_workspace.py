@@ -82,3 +82,21 @@ def test_works_when_temp_dir_is_a_symlink(buggy_project, tmp_path_factory, monke
             w.read_file("../../outside.py")
     finally:
         w.cleanup()
+
+
+def test_create_file_and_new_tests_are_editable(ws):
+    assert ws.create_file("tests/test_new.py", "def test_x():\n    assert True\n").startswith("created")
+    assert ws.created_tests() == ["tests/test_new.py"]
+    assert not ws.is_protected("tests/test_new.py") and ws.is_protected("tests/test_ops.py")
+    ws.edit_file("tests/test_new.py", "assert True", "assert 1 == 1")
+    with pytest.raises(WorkspaceError, match="already exists"):
+        ws.create_file("calc/ops.py", "x = 1\n")
+    with pytest.raises(WorkspaceError, match="outside"):
+        ws.create_file("../evil.py", "")
+
+
+def test_run_on_original_uses_unfixed_code(ws):
+    ws.edit_file("calc/ops.py", "return a - b", "return a + b")
+    ws.create_file("tests/test_repro.py", "from calc.ops import add\n\ndef test_r():\n    assert add(1, 1) == 2\n")
+    assert ws.run_tests().passed
+    assert not ws.run_on_original(["tests/test_repro.py"]).passed

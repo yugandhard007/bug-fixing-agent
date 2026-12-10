@@ -1,0 +1,14 @@
+{
+  "id": "h05_performance_dedupe",
+  "category": "performance",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Nightly import times out: dedupe() takes minutes on a day's events.",
+  "reference_fix": [
+    {
+      "path": "app/events.py",
+      "old": "    seen = []\n    out = []\n    for e in events:\n        if e[\"id\"] not in seen:\n            seen.append(e[\"id\"])",
+      "new": "    seen = set()\n    out = []\n    for e in events:\n        if e[\"id\"] not in seen:\n            seen.add(e[\"id\"])"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "h01_misleading_price_parse",
+  "category": "misleading-traceback",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "The revenue report crashes with a TypeError as soon as an order has a price over 999.",
+  "reference_fix": [
+    {
+      "path": "app/parsers.py",
+      "old": "    cleaned = text.strip().lstrip(\"$\")\n    try:\n        return float(cleaned)\n    except ValueError:\n        return cleaned  # keep the raw text so nothing is lost",
+      "new": "    cleaned = text.strip().lstrip(\"$\").replace(\",\", \"\")\n    return float(cleaned)"
+    }
+  ]
+}

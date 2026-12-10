@@ -1,0 +1,14 @@
+{
+  "id": "h02_two_bugs_template",
+  "category": "two-bugs",
+  "difficulty": "hard",
+  "mode": "fix",
+  "issue": "Templates with field names like {{ first_name }} are not filled in, and escaped \\{{ literals get substituted.",
+  "reference_fix": [
+    {
+      "path": "app/template.py",
+      "old": "_FIELD = re.compile(r\"\\{\\{\\s*([a-z]+)\\s*\\}\\}\")",
+      "new": "_FIELD = re.compile(r\"(?<!\\\\)\\{\\{\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\}\\}\")"
+    }
+  ]
+}

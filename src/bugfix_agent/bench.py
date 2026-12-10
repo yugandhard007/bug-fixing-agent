@@ -31,7 +31,10 @@ from .llm import ScriptedLLM, make_llm
 from .workspace import Workspace
 
 TEST_CMD = "python -m pytest -q --tb=short -p no:cacheprovider"
-DEFAULT_TASKS = Path(__file__).resolve().parents[2] / "benchmark" / "tasks"
+BENCH_DIR = Path(__file__).resolve().parents[2] / "benchmark"
+DEFAULT_TASKS = BENCH_DIR / "tasks"
+SUITES = {"core": [BENCH_DIR / "tasks"], "hard": [BENCH_DIR / "tasks_hard"],
+          "all": [BENCH_DIR / "tasks", BENCH_DIR / "tasks_hard"]}
 
 
 @dataclass
@@ -39,6 +42,7 @@ class TaskResult:
     task: str
     category: str
     difficulty: str
+    mode: str
     status: str
     solved: bool
     visible_pass: bool
@@ -51,6 +55,7 @@ class TaskResult:
     seconds: float
     edits: int
     changed_files: list
+    repro_tests: list
     summary: str
     diff: str
 
@@ -69,8 +74,10 @@ def load_tasks(root: Path, only: list[str] | None = None) -> list[dict]:
 def oracle_llm(meta: dict) -> ScriptedLLM:
     fix = meta["reference_fix"]
     reads = [("read_file", {"path": p}) for p in dict.fromkeys(f["path"] for f in fix)]
+    repro = [("create_file", {"path": r["path"], "content": r["content"]}) for r in meta.get("reference_repro", [])]
     edits = [("edit_file", {"path": f["path"], "old": f["old"], "new": f["new"]}) for f in fix]
-    return ScriptedLLM([reads, edits, [("run_tests", {})], [("finish", {"summary": "reference fix"})]], model="oracle")
+    turns = [reads] + ([repro] if repro else []) + [edits, [("run_tests", {})], [("finish", {"summary": "reference fix"})]]
+    return ScriptedLLM(turns, model="oracle")
 
 
 def score(ws: Workspace, meta: dict) -> tuple[bool, bool, bool]:
@@ -88,13 +95,14 @@ def run_task(meta: dict, provider: str, model: str | None, max_steps: int, local
     try:
         llm = oracle_llm(meta) if provider == "oracle" else make_llm(provider, model)
         agent = BugFixAgent(llm, max_steps=max_steps, localize=localize, verbose=verbose)
-        res = agent.fix(ws, meta["issue"] if with_issue else None)
+        issue_only = meta.get("mode") == "issue_only"
+        res = agent.fix(ws, meta["issue"] if (with_issue or issue_only) else None)
         visible, hidden, untouched = score(ws, meta)
         return TaskResult(
-            meta["id"], meta["category"], meta["difficulty"], res.status,
+            meta["id"], meta["category"], meta["difficulty"], meta.get("mode", "fix"), res.status,
             res.fixed and visible and hidden and untouched, visible, hidden, untouched,
             res.steps, res.llm_calls, res.input_tokens, res.output_tokens, res.seconds,
-            res.edits, res.changed_files, res.summary, res.diff,
+            res.edits, res.changed_files, res.repro_tests, res.summary, res.diff,
         )
     finally:
         ws.cleanup()
@@ -117,12 +125,13 @@ def summarise(results: list[TaskResult], config: dict) -> dict:
         "total_seconds": round(sum(r.seconds for r in results), 1),
         "by_difficulty": by("difficulty"),
         "by_category": by("category"),
+        "by_mode": by("mode"),
     }
 
 
 def markdown(summary: dict, results: list[TaskResult]) -> str:
     lines = [
-        f"# Benchmark run: {summary['provider']} / {summary['model']}",
+        f"# Benchmark run: {summary['provider']} / {summary['model']} / suite {summary.get('suite', 'core')}",
         "",
         f"- Solved **{summary['solved']}/{summary['tasks']}** ({summary['solve_rate']:.0%})",
         f"- Passed visible tests but failed hidden tests: {summary['visible_only_passes']}",
@@ -144,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="bugfix-bench")
     p.add_argument("--provider", default="oracle", choices=["oracle", "openai", "anthropic"])
     p.add_argument("--model", default=None)
-    p.add_argument("--tasks-dir", type=Path, default=DEFAULT_TASKS)
+    p.add_argument("--suite", default="core", choices=sorted(SUITES), help="core (20 tasks), hard (12), or all")
+    p.add_argument("--tasks-dir", type=Path, default=None, help="override: a single tasks directory")
     p.add_argument("--only", nargs="*", help="task id prefixes, e.g. 01 07")
     p.add_argument("--max-steps", type=int, default=25)
     p.add_argument("--no-localize", action="store_true")
@@ -153,21 +163,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args(argv)
 
-    tasks = load_tasks(a.tasks_dir, a.only)
+    dirs = [a.tasks_dir] if a.tasks_dir else SUITES[a.suite]
+    tasks = [t for d in dirs for t in load_tasks(d, a.only)]
     model = "reference-fix" if a.provider == "oracle" else (a.model or make_llm(a.provider).model)
-    config = {"provider": a.provider, "model": model, "localize": not a.no_localize,
+    config = {"provider": a.provider, "model": model, "suite": a.suite, "localize": not a.no_localize,
               "with_issue": a.with_issue, "max_steps": a.max_steps}
     results = []
     for meta in tasks:
         r = run_task(meta, a.provider, a.model, a.max_steps, not a.no_localize, a.with_issue, a.verbose)
         results.append(r)
-        print(f"{r.task:<28} {'SOLVED' if r.solved else r.status.upper():<16} steps={r.steps:<3} "
+        print(f"{r.task:<30} {'SOLVED' if r.solved else r.status.upper():<16} steps={r.steps:<3} "
               f"tokens={r.input_tokens + r.output_tokens:<7} {r.seconds}s", flush=True)
 
     summary = summarise(results, config)
     a.out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    tag = f"{a.provider}-{model}".replace("/", "_") + ("-noloc" if a.no_localize else "") + ("-issue" if a.with_issue else "")
+    tag = f"{a.suite}-{a.provider}-{model}".replace("/", "_") + ("-noloc" if a.no_localize else "") + ("-issue" if a.with_issue else "")
     (a.out / f"{tag}-{stamp}.json").write_text(json.dumps(
         {"summary": summary, "results": [asdict(r) for r in results]}, indent=2))
     (a.out / f"{tag}-{stamp}.md").write_text(markdown(summary, results))

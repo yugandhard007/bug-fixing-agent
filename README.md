@@ -2,7 +2,9 @@
 
 An LLM agent that fixes failing tests in a Python project on its own: it reproduces the failure, narrows down the suspect files, reads the code, makes a small patch, and re-runs the tests until they pass. A fix is accepted only when the test command really passes, never on the model's word.
 
-It comes with a 20-task benchmark of seeded bugs, scored against hidden tests, so a change to the prompt, the tools or the model shows up as a number instead of an impression.
+When the tests pass but a user reports a bug, it works the other way round: it first writes a new test that reproduces the report, proves that test fails on the original code, and only then fixes the code.
+
+It comes with two benchmarks scored against hidden tests: a 20-task core suite and a 12-task hard suite built to break agents (misleading tracebacks, two interacting bugs, a decoy helper in a bigger project, bugs with no failing test). A change to the prompt, the tools or the model shows up as a number instead of an impression.
 
 `examples/invoice_app` is a ready-made broken project to try it on: invoice totals lose their cents, and the cause sits in a different module from the failing test.
 
@@ -26,12 +28,12 @@ flowchart LR
     D --> E[Brief: failing tests, suspects,<br/>file tree, test output]
     E --> F{LLM with tools}
     F -->|list / read / search| B
-    F -->|edit_file| G[Guardrails: inside project,<br/>tests read-only, exact unique match]
+    F -->|edit_file / create_file| G[Guardrails: inside project,<br/>existing tests read-only, exact unique match]
     G --> B
     F -->|run_tests| C2[Run tests] --> F
     F -->|finish| H{Tests pass?}
     H -->|no: rejected, output fed back| F
-    H -->|yes| I[Unified diff + trajectory JSON]
+    H -->|yes, and in reproduce mode the new<br/>test fails on the original code| I[Unified diff + trajectory JSON]
     F -.->|step budget spent| J[budget_exhausted]
 ```
 
@@ -41,19 +43,22 @@ flowchart LR
 | Localiser | `src/bugfix_agent/localize.py` | Ranks suspect source files from traceback frames and from what the failing tests import (one hop through the package) |
 | Agent loop | `src/bugfix_agent/agent.py` | Brief → tool calls → verify on `finish`; step budget; full trajectory with token counts |
 | LLM adapters | `src/bugfix_agent/llm.py` | One message format, adapters for OpenAI Chat Completions and Anthropic Messages, plus a scripted model for tests |
-| Benchmark | `src/bugfix_agent/bench.py`, `benchmark/tasks/` | Runs the agent on every task and scores visible tests, hidden tests and test-file integrity |
+| Benchmark | `src/bugfix_agent/bench.py`, `benchmark/tasks/`, `benchmark/tasks_hard/` | Runs the agent on every task and scores visible tests, hidden tests and test-file integrity |
 | Demo UI | `src/bugfix_agent/ui.py` | Gradio page: paste a module and its tests, get the fix as a coloured diff with the agent's steps |
 
 ### Design decisions
 
 - **No shell tool.** The model can list, read, search, edit and run the configured test command, nothing else. That removes a whole class of risk (deleting files, network calls, installing packages) at the cost of some flexibility.
 - **Edits are exact snippet replacements** that must match once. Whole-file rewrites let models silently drop code; snippet edits keep diffs small and reviewable, and a mismatch comes back as an error the model can recover from.
-- **Tests are read-only.** The cheapest way to make a failing test pass is to change the test. The workspace refuses it, and the benchmark also checks the final diff.
+- **Existing tests are read-only.** The cheapest way to make a failing test pass is to change the test. The workspace refuses it, and the benchmark also checks the final diff. The agent may add new test files.
+- **Reproduce first when there is no failing test.** If the suite passes and a bug report is given, the agent must add a test that reproduces it. On `finish` the harness runs that test against a fresh copy of the original code: it must fail there by assertion (an import error proves nothing), and pass after the fix.
 - **`finish` is verified.** When the model says it is done, the harness runs the tests itself. If they fail, the output goes back to the model and the loop continues.
 - **Localisation before reading.** pytest often hides the library frame when an assertion fails inside the test, so the traceback alone can miss the buggy file. Adding the failing tests' imports (and their imports) puts the right file first in 18 of 20 benchmark tasks and in the top 3 in all 20, before the model has read any code.
 - **Works on a copy.** The original project is untouched unless you pass `--apply`.
 
 ## Benchmark
+
+### Core suite
 
 20 small projects, each with one seeded bug, visible failing tests, and hidden tests the agent never sees.
 
@@ -66,9 +71,27 @@ flowchart LR
 A task is **solved** only if the visible tests pass, the hidden tests pass, and no test file changed. Hidden tests catch fixes that special-case the visible inputs (for example hard-coding `IV` instead of handling subtractive numerals).
 
 Harness checks (run in CI, no API key):
-- every task fails as shipped, on both visible and hidden tests;
-- replaying each task's reference fix through the same agent loop solves 20/20 (`bugfix-bench --provider oracle`);
+- every task is broken as shipped (visible tests fail, or for issue-only tasks the hidden tests fail);
+- replaying each task's reference fix through the same agent loop solves 20/20 core and 12/12 hard (`bugfix-bench --provider oracle --suite all`);
+- issue-only tasks start with a passing suite, and their reference reproducing test is accepted by the same checks the agent faces;
 - localisation puts the buggy file first in 18/20 tasks and in the top 3 in 20/20.
+
+### Hard suite
+
+12 tasks, each built around a way agents fail in practice:
+
+| Trap | Tasks | Why it is hard |
+|---|---|---|
+| Misleading traceback | price parser, timezone scheduler, chunked upload | The crash or failing assertion is in one module, the root cause is upstream. Patching where it crashes passes the visible tests and fails the hidden ones |
+| Two interacting bugs | template renderer, currency conversion | Fixing the obvious bug still leaves a failing test |
+| Decoy in a bigger project | 12-module inventory package | A correct-looking `round_half_up` sits in a deprecated module; the real one is two imports away from the test. Swapping imports fails hidden tests |
+| Issue only, no failing test | slugify accents, feed pagination with tied scores | The agent must write a reproducing test that fails on the original code, then fix |
+| Spec in the docstring | config boolean parser | The visible test only checks `"0"`; hidden tests check the whole documented contract, so special-casing fails |
+| State | cache invalidation across two indexes, class-level shared error list | The obvious fix (instance list) breaks nested validation |
+| Performance | event de-duplication | Correct but O(n²); a timing test fails |
+
+On the hard suite the localiser puts the right file first in only 5 of the 10 tasks that have a failing test (9/10 in the top 3), by design.
+
 
 ### Results
 
@@ -103,9 +126,10 @@ bugfix path/to/project --test-cmd "python -m pytest -q tests/unit" --trace trace
 bugfix-bench --provider openai                 # all 20 tasks
 bugfix-bench --provider anthropic --only 15 19 # selected tasks
 bugfix-bench --provider openai --no-localize   # ablation
-bugfix-bench --provider oracle                 # harness check, no key needed
+bugfix-bench --provider anthropic --suite hard # the 12 hard tasks
+bugfix-bench --provider oracle --suite all     # harness check, no key needed
 
-python -m pytest -q                            # unit tests (67)
+python -m pytest -q                            # unit tests + benchmark integrity (95)
 
 # browser demo: paste a module + tests, see the diff
 pip install -e ".[ui]" && bugfix-ui

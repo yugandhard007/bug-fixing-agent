@@ -2,6 +2,8 @@
 
 An LLM agent that fixes failing tests in a Python project on its own: it reproduces the failure, narrows down the suspect files, reads the code, makes a small patch, and re-runs the tests until they pass. A fix is accepted only when the test command really passes, never on the model's word.
 
+[Read the case study and watch the demo](https://yugandhard007.github.io/projects/bug-fixing-agent.html)
+
 When the tests pass but a user reports a bug, it works the other way round: it first writes a new test that reproduces the report, proves that test fails on the original code, and only then fixes the code.
 
 **Demo** (live run in the web UI: two seeded bugs fixed, with the diff and every agent step; recorded with Claude): [full video with captions](assets/demo.mp4)
